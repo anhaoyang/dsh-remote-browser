@@ -78,6 +78,7 @@
 
 ## 版本历史
 
+- **0.2.6**（2026-12-21）：仓库新增 GitHub Actions Release 工作流：推送 v* 标签自动校验三处版本一致、打 tarball 并发 GitHub Release。
 - **0.2.6**（2026-12-21）：「测试连接」探测改由 background SW 执行（options 页上下文开 WS 遇 401 挑战会弹 Basic 登录框；SW 上下文与主通道同环境静默处理）。
 - **0.2.5**（2026-12-21）：options 移除「入口 Basic 用户名/密码」字段（WS 主通道不使用；入口鉴权由浏览器缓存凭据自动携带）。「测试连接」改 WS 握手探测。
 - **0.2.4**（2026-12-21）：心跳/标签页上报改走 WS 主通道优先（DSH 0.3.0 请求源栅栏会 403 带 chrome-extension:// Origin 的 HTTP 请求；WS upgrade 不经 HTTP 分发不受影响），HTTP 仅作 WS 掉线回落。
