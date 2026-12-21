@@ -30,7 +30,7 @@
 <button id="save">保存</button>
 <button id="test">测试连接</button>
 <div id="status"></div>
-<p class="muted">保存后 service worker 自动重连（长轮询 + 指数退避）。连接建立后，DSH 配对页会显示"已连接"。</p>
+<p class="muted">保存后 service worker 自动经 WS 主通道重连（指数退避）。连接建立后，DSH 配对页会显示"已连接"。</p>
 <script src="options.js"></script>
 </body>
 </html>
