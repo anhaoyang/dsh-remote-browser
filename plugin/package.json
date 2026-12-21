@@ -18,14 +18,16 @@
     ".": "./index.js",
     "./host/*": "./host/*",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client": "./client.js"
   },
   "files": [
     "index.js",
     "host",
     "cordis.patch.yml",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "client.js"
   ],
   "engines": {
     "node": ">=20"
@@ -33,6 +35,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   },
   "peerDependencies": {
