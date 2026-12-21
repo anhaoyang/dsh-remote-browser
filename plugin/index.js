@@ -63,7 +63,10 @@ export function apply(ctx) {
   const dispose = []
 
   const reg = (kind, route, handler) => {
-    const d = webServer.register({ kind, path: route, handler })
+    // auth:'anonymous'：绕开宿主 0.3.0 的请求源信任栅栏（带 chrome-extension://
+    // Origin 的请求会被 isTrustedApiRequest 判为跨源直接 403）。真正的鉴权在
+    // extRoute 内的 checkAuth（x-remote-browser-token / Bearer 常数时间比较）。
+    const d = webServer.register({ kind, path: route, handler, auth: 'anonymous' })
     if (typeof d === 'function') dispose.push(d)
   }
 
@@ -71,6 +74,28 @@ export function apply(ctx) {
   // WS 主通道挂载：DSH webServer 不暴露原始 http.Server，从首个扩展请求的
   // req.socket.server 反查挂 upgrade handler（poll/heartbeat 必然先到，稳定触发）。
   let wsAttached = false
+  /* 启动即主动挂 WS：0.3.0 起宿主栅栏（isTrustedApiRequest）把带
+   * chrome-extension:// Origin 的 HTTP 请求在进入插件路由前直接 403，
+   * 原「首个扩展请求触发懒挂载」的链路断了。WS upgrade 走 http.Server 的
+   * upgrade 事件、不过 HTTP 请求分发，不受栅栏影响——所以启动时从活动
+   * 句柄里反查监听中的 http.Server 立即挂载；兜底：面板页（同源）请求
+   * 到达时再试。 */
+  const eagerAttachWs = () => {
+    if (wsAttached) return true
+    const handles = typeof process._getActiveHandles === 'function' ? process._getActiveHandles() : []
+    for (const h of handles) {
+      // 只要 http.Server：有 _connectionListener / 能 emit upgrade 的监听服务器
+      if (h && typeof h.listen === 'function' && typeof h.on === 'function' && h._handle && h.listening !== false) {
+        try {
+          const addr = typeof h.address === 'function' ? h.address() : null
+          if (!addr || typeof addr === 'string') continue
+          if (svc.attachWsServer(h)) { wsAttached = true; return true }
+        } catch { /* 尝试下一个 */ }
+      }
+    }
+    return false
+  }
+  eagerAttachWs()
   const extRoute = (route, handler) => {
     reg(`exact`, `${PREFIX_EXT}${route}`, async (req, res) => {
       if (!wsAttached) wsAttached = svc.attachWsServer(req.socket?.server)
@@ -109,6 +134,7 @@ export function apply(ctx) {
   /* -------- 配对页面板：同源调用（不发 CORS 头，外域读不到） -------- */
   const panelRoute = (route, handler) => {
     reg('exact', `${PREFIX}/panel${route}`, async (req, res) => {
+      if (!wsAttached) wsAttached = svc.attachWsServer(req.socket?.server) ?? false
       try {
         const body = req.method === 'POST' ? await readBody(req) : {}
         json(res, 200, await handler(body))
