@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 12.5px/1.5 system-ui, sans-serif; width: 340px; margin: 0; padding: 12px; }
+  h3 { margin: 0 0 8px; font-size: 14px; }
+  #conn { font-weight: 600; margin-bottom: 8px; }
+  .ok { color: #1a7f37; } .bad { color: #c62828; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 2px 4px; border-top: 1px solid #8883; vertical-align: top; }
+  .url { opacity: .6; word-break: break-all; }
+  .badge { border-radius: 6px; padding: 0 5px; font-size: 11px; }
+  .dbg { background: #1a7f3722; } .nodbg { background: #c6282822; }
+  .muted { opacity: .6; margin-top: 8px; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h3>remote-chrome-extension</h3>
+<div id="conn">…</div>
+<table id="tabs"></table>
+<p class="muted">✓ = 可被 DSH 控制（attach 成功过的 tab 标 ●）；chrome:// 内部页与 Web Store 不可调试。点击行可在新 tab 打开链接。<a href="options.html" target="_blank">打开设置</a></p>
+<script src="popup.js"></script>
+</body>
+</html>

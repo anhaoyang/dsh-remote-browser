@@ -1,0 +1,39 @@
+{
+  "name": "dsh-remote-browser",
+  "version": "0.2.3",
+  "type": "module",
+  "description": "远程浏览器控制：你的真实 Chrome（带登录态）经 MV3 扩展主动外连本插件成为被控端，Agent 通过 rb_* 工具驱动它",
+  "keywords": [
+    "dsh",
+    "plugin",
+    "remote-browser",
+    "chrome-extension",
+    "cdp"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.5",
+    "ws": "^8.0.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./host/*": "./host/*",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "host",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

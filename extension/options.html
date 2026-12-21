@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>remote-chrome-extension 设置</title>
+<style>
+  body { font: 14px/1.7 system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+  label { display: block; margin-top: 14px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; margin-top: 4px; border: 1px solid #8886; border-radius: 8px; font: inherit; }
+  button { margin-top: 16px; padding: 6px 16px; border-radius: 8px; border: 1px solid #8886; cursor: pointer; }
+  #status { margin-top: 14px; font-weight: 600; }
+  .ok { color: #1a7f37; } .bad { color: #c62828; }
+  .muted { opacity: .65; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<h2>remote-chrome-extension · 被控端设置</h2>
+<label>DSH 地址（含协议，如 https://dsh.example.com）
+  <input id="baseUrl" placeholder="https://… 或 http://192.168.x.x:3080">
+</label>
+<label>配对 token（可选；留空则仅靠入口 Basic Auth 鉴权）
+  <input id="token" placeholder="留空 = 仅入口 Basic" spellcheck="false">
+</label>
+<label>DSH 入口 Basic 用户名（即 DSH 网页登录的用户名，公网接入必填）
+  <input id="basicUser" placeholder="入口 Basic Auth 用户名" autocomplete="off">
+</label>
+<label>DSH 入口 Basic 密码
+  <input id="basicPass" type="password" placeholder="入口 Basic Auth 密码" autocomplete="off">
+</label>
+<button id="save">保存</button>
+<button id="test">测试连接</button>
+<div id="status"></div>
+<p class="muted">保存后 service worker 自动重连（长轮询 + 指数退避）。连接建立后，DSH 配对页会显示"已连接"。</p>
+<script src="options.js"></script>
+</body>
+</html>
