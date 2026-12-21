@@ -499,15 +499,11 @@ async function networkIdle(tabId) {
 /* ---------------- 命令执行调度（per-tab 串行） ---------------- */
 
 async function postResult(payload) {
-  // WS 回传需带 type:'result'（服务端按 type 分发；HTTP 端点不需要）。
+  // WS 回传需带 type:'result'（服务端按 type 分发）。不再回落 HTTP：
+  // 扩展侧纯 WS，任何 SW fetch 都可能遇入口 401 挑战浮 Basic 登录弹窗。
+  // WS 掉线时丢弃回传，服务端超时机制兑底标记失败。
   if (wsSend({ type: 'result', ...payload })) return
-  try {
-    const res = await api('/remote-browser-api/result', { method: 'POST', body: payload })
-    if (res.known === false) log(`结果被服务端丢弃（${payload.id} 已超时或未知），不再重试`)
-  } catch (err) {
-    // 结果回传失败只能放弃：服务端超时机制会兜底标记失败
-    log(`结果回传失败 (${payload.id}): ${err.message}`)
-  }
+  log("结果回传丢弃（WS 离线，" + payload.id + "）")
 }
 
 /* ---------------- WebSocket 主通道（低延迟推送；断线回落长轮询） ---------------- */
@@ -625,59 +621,23 @@ async function sendHeartbeat(reason = 'periodic') {
     attachedTabs: [...attached],
     reason,
   }
-  // 纯 WS 优先：DSH 0.3.0 请求源栅栏会 403 带 chrome-extension:// Origin 的
-  // HTTP 请求，WS 在线时心跳一律走 WS（服务端 type:'heartbeat' 分发）；
-  // WS 掉线时才回落 HTTP（仅旧版 DSH 或未来栅栏放开时可达）。
+  // 纯 WS：扩展不再发起任何 HTTP 请求（SW fetch 遇入口 401 挑战会浮 Basic
+  // 登录弹窗）。WS 掉线时心跳静默跳过，重连成功后自然补发。
   if (wsSend({ type: 'heartbeat', info: body })) return true
-  try {
-    await api('/remote-browser-api/heartbeat', { method: 'POST', body })
-    return true
-  } catch (err) {
-    log(`心跳失败(${reason}): ${err.message}`)
-    return false
-  }
+  return false
 }
 
-/** 断线按指数退避 1s→30s 重连；重连成功先 heartbeat + tabs 再入循环（§2.2）。 */
+/** 纯 WS 架构：扩展侧不再有任何 HTTP 请求（SW fetch 遇入口 401 挑战会浮
+ * Basic 登录弹窗，用户已明确要求根除）。此循环只负责：配置缺了就重读，
+ * WS 掉了交给 WS 自身的指数退避重连，不再做 HTTP 长轮询兑底。 */
 async function pollLoop() {
-  let backoff = 1000
   for (;;) {
     if (!cfg.baseUrl || !cfg.token) {
       await sleep(3000)
       await getCfg()
       continue
     }
-    pollAbort = new AbortController()
-    // WS 主通道在线时长轮询休眠（1s 探测间隔，WS 掉线 1s 内接管兜底）
-    if (wsOnline()) {
-      await sleep(1000)
-      continue
-    }
-    try {
-      const data = await api(`/remote-browser-api/poll?ack=${ackValue()}`, { timeoutMs: POLL_TIMEOUT_MS })
-      // 服务端 ack 单调：SW 重启后本地 lastAckCmd 归零，须从服务端回带值恢复，避免旧命令被重复执行
-      if (data.acked && typeof data.acked.ts === 'number') {
-        const { ts, seq } = data.acked
-        if (ts > lastAckCmd.ts || (ts === lastAckCmd.ts && seq > lastAckCmd.seq)) lastAckCmd = { ts, seq }
-      }
-      if (backoff > 1000) {
-        backoff = 1000
-        log('已重新连接')
-        void sendHeartbeat('reconnect')
-        void api('/remote-browser-api/tabs', { method: 'POST', body: { tabs: (await HANDLERS.tabs()).tabs } }).catch(() => {})
-      }
-      for (const cmd of data.commands ?? []) dispatch(cmd)
-    } catch (err) {
-      if (err.code === 'UNAUTHORIZED') {
-        log('token 无效/被吊销，60s 后重试（请在配对页重新生成并到 options 填写）')
-        await sleep(60_000)
-        await getCfg()
-        continue
-      }
-      log(`poll 失败: ${err.message}，${backoff}ms 后重试`)
-      await sleep(backoff)
-      backoff = Math.min(backoff * 2, BACKOFF_MAX_MS)
-    }
+    await sleep(1000)
   }
 }
 
