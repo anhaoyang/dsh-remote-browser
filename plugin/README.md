@@ -8,11 +8,11 @@
 
 **被控端扩展 options 页**（填 DSH 地址 + token，一键测试连接）：
 
-![扩展 options 配对页](../docs/images/options-page.png)
+![扩展 options 配对页](assets/options-page.png)
 
 **DSH 侧边栏配对面板**（token 管理、连接状态、被控端标签清单）：
 
-![DSH 配对面板](../docs/images/pairing-panel.png)
+![DSH 配对面板](assets/pairing-panel.png)
 
 ## 工具集
 
