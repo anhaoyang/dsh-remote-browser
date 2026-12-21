@@ -690,8 +690,30 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'getState') {
     sendResponse({ attachedTabs: [...attached], configured: Boolean(cfg.baseUrl && cfg.token) })
+    return false
   }
-  return false // 同步应答，不保持通道
+  if (msg?.type === 'testConn') {
+    // 从 SW 上下文探测：options 页自己开 WS 会弹 Basic 登录框（页面上下文的
+    // 401 挑战会浮窗），SW 上下文的挑战走凭据缓存静默处理，与主通道同环境。
+    ;(async () => {
+      await getCfg()
+      if (wsOnline()) { sendResponse({ ok: true, detail: 'WS 主通道在线' }); return }
+      if (!cfg.baseUrl || !cfg.token) { sendResponse({ ok: false, detail: '地址或 token 为空' }); return }
+      const verdict = await new Promise((resolve) => {
+        let sock
+        const timer = setTimeout(() => { try { sock?.close() } catch { /* ignore */ } ; resolve({ ok: false, detail: '握手超时（地址不可达？）' }) }, 10_000)
+        try {
+          sock = new WebSocket(cfg.baseUrl.replace(/^http/i, 'ws').replace(/\/+$/, '') + '/remote-browser-api/ws?token=' + encodeURIComponent(cfg.token))
+        } catch (err) { clearTimeout(timer); resolve({ ok: false, detail: err?.message ?? String(err) }); return }
+        sock.onopen = () => { clearTimeout(timer); try { sock.close() } catch { /* ignore */ } ; resolve({ ok: true, detail: 'WS 握手通过' }) }
+        sock.onclose = (ev) => { clearTimeout(timer); resolve({ ok: false, detail: `握手被拒/关闭（code ${ev.code}；token 无效或入口未放行）` }) }
+        sock.onerror = () => { /* close 事件随后到 */ }
+      })
+      sendResponse(verdict)
+    })()
+    return true // 异步应答
+  }
+  return false
 })
 
 // MV3 SW 保活：self-port 消息环（Chrome 对 Port 消息会计入活动、重置 30s 空闲计时）。
