@@ -625,16 +625,18 @@ const ackValue = () => `${lastAckCmd.ts}.${lastAckCmd.seq}`
 /* ---------------- 心跳与主循环 ---------------- */
 
 async function sendHeartbeat(reason = 'periodic') {
+  const body = {
+    version: chrome.runtime.getManifest().version,
+    swAlive: true,
+    attachedTabs: [...attached],
+    reason,
+  }
+  // 纯 WS 优先：DSH 0.3.0 请求源栅栏会 403 带 chrome-extension:// Origin 的
+  // HTTP 请求，WS 在线时心跳一律走 WS（服务端 type:'heartbeat' 分发）；
+  // WS 掉线时才回落 HTTP（仅旧版 DSH 或未来栅栏放开时可达）。
+  if (wsSend({ type: 'heartbeat', info: body })) return true
   try {
-    await api('/remote-browser-api/heartbeat', {
-      method: 'POST',
-      body: {
-        version: chrome.runtime.getManifest().version,
-        swAlive: true,
-        attachedTabs: [...attached],
-        reason,
-      },
-    })
+    await api('/remote-browser-api/heartbeat', { method: 'POST', body })
     return true
   } catch (err) {
     log(`心跳失败(${reason}): ${err.message}`)
