@@ -8,19 +8,15 @@ function setStatus(ok, text) {
 }
 
 async function load() {
-  const { baseUrl = '', token = '', basicUser = '', basicPass = '' } = await chrome.storage.local.get(['baseUrl', 'token', 'basicUser', 'basicPass'])
+  const { baseUrl = '', token = '' } = await chrome.storage.local.get(['baseUrl', 'token'])
   $('baseUrl').value = baseUrl
   $('token').value = token
-  $('basicUser').value = basicUser
-  $('basicPass').value = basicPass
 }
 
 async function saveNow() {
   await chrome.storage.local.set({
     baseUrl: $('baseUrl').value.trim().replace(/\/+$/, ''),
     token: $('token').value.trim(),
-    basicUser: $('basicUser').value.trim(),
-    basicPass: $('basicPass').value,
   })
 }
 

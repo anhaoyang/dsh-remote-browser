@@ -18,14 +18,8 @@
 <label>DSH 地址（含协议，如 https://dsh.example.com）
   <input id="baseUrl" placeholder="https://… 或 http://192.168.x.x:3080">
 </label>
-<label>配对 token（可选；留空则仅靠入口 Basic Auth 鉴权）
-  <input id="token" placeholder="留空 = 仅入口 Basic" spellcheck="false">
-</label>
-<label>DSH 入口 Basic 用户名（即 DSH 网页登录的用户名，公网接入必填）
-  <input id="basicUser" placeholder="入口 Basic Auth 用户名" autocomplete="off">
-</label>
-<label>DSH 入口 Basic 密码
-  <input id="basicPass" type="password" placeholder="入口 Basic Auth 密码" autocomplete="off">
+<label>配对 token（必填，从 DSH 配对页复制）
+  <input id="token" placeholder="配对 token" spellcheck="false">
 </label>
 <button id="save">保存</button>
 <button id="test">测试连接</button>

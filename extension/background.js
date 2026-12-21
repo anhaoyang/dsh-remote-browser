@@ -24,7 +24,7 @@ const NON_DEBUGGABLE_PREFIXES = [
   'https://chromewebstore.google.com',
 ]
 
-let cfg = { baseUrl: '', token: '', basicUser: '', basicPass: '' }
+let cfg = { baseUrl: '', token: '' }
 let lastAckCmd = { ts: 0, seq: 0 }
 const executed = new Set() // 本 SW 生命周期内已执行的命令 id（防长轮询重复下发重复执行）
 const attached = new Set() // 当前已 attach 的 tabId
@@ -38,12 +38,10 @@ function log(...args) {
 }
 
 async function getCfg() {
-  const stored = await chrome.storage.local.get(['baseUrl', 'token', 'basicUser', 'basicPass'])
+  const stored = await chrome.storage.local.get(['baseUrl', 'token'])
   cfg = {
     baseUrl: String(stored.baseUrl ?? '').replace(/\/+$/, ''),
     token: String(stored.token ?? ''),
-    basicUser: String(stored.basicUser ?? ''),
-    basicPass: String(stored.basicPass ?? ''),
   }
   return cfg
 }
@@ -57,14 +55,10 @@ async function api(path, { method = 'GET', body, timeoutMs = POST_TIMEOUT_MS } =
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(new Error(`请求超时 ${timeoutMs}ms`)), timeoutMs)
   try {
-    // 入口 Basic 为主鉴权（预先随请求携带 → 入口不再 401 挑战 → 不弹登录框）；
-    // token 可选：填了就附带在自定义头里，未填则仅靠入口 Basic。
+    // 主通道为 WS（握手 token 走查询串；入口 Basic 由浏览器缓存凭据自动携带）。
+    // HTTP 仅剩死回落：附带 Bearer + x-remote-browser-token 尽力而为。
     const headers = { ...(body ? { 'content-type': 'application/json' } : {}) }
-    if (cfg.basicUser) {
-      headers.authorization = 'Basic ' + btoa(`${cfg.basicUser}:${cfg.basicPass}`)
-    } else if (cfg.token) {
-      headers.authorization = `Bearer ${cfg.token}`
-    }
+    if (cfg.token) headers.authorization = `Bearer ${cfg.token}`
     if (cfg.token) headers['x-remote-browser-token'] = cfg.token
     const res = await fetch(cfg.baseUrl + path, {
       method,
