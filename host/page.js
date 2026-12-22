@@ -8,7 +8,7 @@
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c])
 
-export function pairingPageHtml() {
+export function pairingPageHtml(origin = '') {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -37,6 +37,7 @@ export function pairingPageHtml() {
 <div id="httpWarn"></div>
 
 <div class="card">
+  ${origin ? `<div class="muted" style="margin-bottom:8px">服务地址（扩展 options 里填这个）：<code class="token" id="origin">${escapeHtml(origin)}</code></div>` : ''}
   <div class="row"><span>配对 token：</span><code class="token" id="token">加载中…</code>
     <button id="copy">复制</button><button id="rotate">重新生成</button><button id="revoke">吊销</button></div>
   <p class="muted">吊销后扩展下一次轮询立即 401 断开；重新生成会使旧 token 立即失效。</p>

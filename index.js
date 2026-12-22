@@ -135,18 +135,18 @@ export function apply(ctx) {
   extRoute('/heartbeat', (body) => svc.heartbeat(body))
 
   /* -------- 配对页面板：同源调用（不发 CORS 头，外域读不到） -------- */
+  const originOf = (req) => {
+    const h = req.headers ?? {}
+    const proto = String(h['x-forwarded-proto'] ?? 'http').split(',')[0].trim()
+    const host = String(h['x-forwarded-host'] ?? h.host ?? '').split(',')[0].trim()
+    return host ? `${proto}://${host}/` : ''
+  }
   const panelRoute = (route, handler) => {
     reg('exact', `${PREFIX}/panel${route}`, async (req, res) => {
       if (!wsAttached) wsAttached = svc.attachWsServer(req.socket?.server) ?? false
       try {
         const body = req.method === 'POST' ? await readBody(req) : {}
-        // 服务端按本次请求头推导真实外部地址：反代下取 x-forwarded-*，
-        // 直连（桌面端带端口）取 Host 原样，避免前端用 window.location.origin 猜错。
-        const h = req.headers ?? {}
-        const proto = String(h['x-forwarded-proto'] ?? 'http').split(',')[0].trim()
-        const host = String(h['x-forwarded-host'] ?? h.host ?? '').split(',')[0].trim()
-        const serverOrigin = host ? `${proto}://${host}` : ''
-        json(res, 200, await handler(body, { serverOrigin }))
+        json(res, 200, await handler(body, { serverOrigin: originOf(req).replace(/\/$/, '') }))
       } catch (err) {
         json(res, httpStatus(err instanceof RbError ? err.code : 'INTERNAL'),
           { error: err.message ?? String(err) })
@@ -181,7 +181,7 @@ export function apply(ctx) {
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
     })
-    res.end(pairingPageHtml())
+    res.end(pairingPageHtml(originOf(req)))
   })
   } // registerRoutes()
 
