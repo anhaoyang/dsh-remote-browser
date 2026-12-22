@@ -16,9 +16,19 @@
 - 全部流量由扩展**主动出站**发起（WS 常驻 + 长轮询兜底），服务器零端口暴露，天然穿 NAT。
 - 不依赖 dsh-browser-cdp；协议与实现均为独立新写。
 
+## 预览
+
+**被控端扩展 options 页**（填 DSH 地址 + token，一键测试连接）：
+
+![扩展 options 配对页](assets/options-page.png)
+
+**DSH 侧边栏配对面板**（token 管理、连接状态、被控端标签清单）：
+
+![DSH 配对面板](assets/pairing-panel.png)
+
 ## 目录
 
-- `plugin/` — DSH 插件 dsh-remote-browser（控制端；`host/service.js` 为核心，`index.js` 为 rb_* 工具定义）
+- 仓库根 — DSH 插件 dsh-remote-browser 包（控制端；`host/service.js` 为核心，`index.js` 为 rb_* 工具定义；包根 = 仓库根，支持 npm / git 直接安装）
 - `extension/` — Chrome MV3 扩展 remote-chrome-extension（被控端，v0.2.5）
 - `docs/DESIGN.md` — 详细设计方案
 
@@ -38,7 +48,12 @@
 
 ### 安装步骤
 
-1. **安装 DSH 插件**：DSH → 插件管理 → 添加，指向本目录 `plugin/`（或 `plugin_manager` 传 `link:<本目录>/plugin`）。安装后自动注册 `/remote-chrome-extension`（配对页）与 `/api/remote-browser/*`（扩展通道，Bearer 鉴权）。
+1. **安装 DSH 插件**（三选一）：
+   - npm（发布后推荐）：`pnpm --dir <profile> add dsh-remote-browser` 或 `plugin_manager` 传包名；
+   - GitHub（包根即仓库根，支持 git 协议）：`pnpm add github:anhaoyang/dsh-remote-browser`（国内镜像源同步延迟时加 `--registry=https://registry.npmjs.org/` 或直接走 git）；
+   - 本地目录：DSH → 插件管理 → 添加，指向本仓库根目录（或 `plugin_manager` 传 `link:<本目录>`）。本地目录安装为链接方式，依赖不自动安装，需先在仓库根执行 `npm install` 装好 `ws`。
+
+   安装后自动注册 `/remote-chrome-extension`（配对页）与 `/api/remote-browser/*`（扩展通道，Bearer 鉴权）。
 2. **安装 Chrome 扩展**：解压 `remote-chrome-extension.tar.gz`（或直接指向 `extension/` 目录）→ `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」。
 3. **配对**：打开 DSH 的 `/remote-chrome-extension` 配对页复制 token → 扩展 options 页填 DSH 地址 + token → 「测试连接」→ 配对页 5 秒内变「● 已连接」并列出标签清单。
 
