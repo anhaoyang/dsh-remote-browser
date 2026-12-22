@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "remote-chrome-extension",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "description": "把你的真实 Chrome 作为被控端接入 DSH（dsh-remote-browser 插件），Agent 通过长轮询 + chrome.debugger 驱动它",
   "background": {
     "service_worker": "background.js",
@@ -11,7 +11,8 @@
     "debugger",
     "tabs",
     "alarms",
-    "storage"
+    "storage",
+    "tabGroups"
   ],
   "host_permissions": [
     "<all_urls>"

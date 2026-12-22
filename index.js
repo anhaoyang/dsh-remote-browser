@@ -11,8 +11,11 @@
  *
  * Agent 工具：rb_list_tabs / rb_navigate / rb_snapshot / rb_click / rb_type /
  *   rb_press / rb_hover / rb_scroll / rb_evaluate / rb_screenshot / rb_cdp / rb_wait
- *   —— 全部走同一命令队列（per-tab FIFO + 超时 + ack 去重），rb_evaluate 与
- *   rb_cdp 默认全开（§10 决策 A），每条命令入审计日志。
+ *   rb_console_log / rb_network_log / rb_network_clear / rb_info / rb_dialog /
+ *   rb_emulate / rb_pdf
+ *   —— 全部走同一命令队列（per-tab FIFO + 超时 + ack 去重），每条命令入审计日志。
+ *   服务端策略（readOnly / allowScript）在派发前拦截写操作与脚本执行
+ *   （错误码 blocked_by_policy，零副作用不下发到浏览器）。
  */
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { RemoteBrowserService, RbError } from './host/service.js'
@@ -148,6 +151,7 @@ export function apply(ctx) {
     token: svc.token,
     connected: svc.connected(),
     wsOnline: Boolean(svc.ws && svc.ws.readyState === 1),
+    policy: { ...svc.policy },
     lastHeartbeat: svc.lastHeartbeat,
     tabs: svc.tabs,
     tabsAt: svc.tabsAt,
@@ -155,6 +159,13 @@ export function apply(ctx) {
   }))
   panelRoute('/token/rotate', () => ({ token: svc.rotateToken() }))
   panelRoute('/token/revoke', () => { svc.revokeToken(); return { ok: true } })
+  // 策略开关：POST { readOnly?, allowScript? } 更新；空 body 读当前值
+  panelRoute('/policy', (body) => {
+    if (typeof body?.readOnly === 'boolean' || typeof body?.allowScript === 'boolean') {
+      return svc.setPolicy(body)
+    }
+    return { ...svc.policy }
+  })
 
   /* -------- 配对页 -------- */
   reg('exact', '/remote-chrome-extension', (req, res) => {
@@ -375,6 +386,96 @@ export function apply(ctx) {
         }
         return callTool('wait', args)
       },
+    }),
+    defineTool({
+      name: 'rb_console_log',
+      description: '抓取指定标签页的 console 日志（扩展在 CDP attach 期间经 Runtime.consoleAPICalled / Log.entryAdded 收集，环形缓冲最近 200 条）。只读操作。未 attach 时返回提示与缓冲中残留（不自动 attach 引横幅）。',
+      parameters: {
+        tabId: tabArg,
+        limit: { type: 'integer', description: '返回最近 N 条，默认 50，上限 200。' },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) { return callTool('console_log', args) },
+    }),
+    defineTool({
+      name: 'rb_network_log',
+      description: '抓取指定标签页的 HTTP 请求/响应记录（扩展在 CDP attach 期间经 Network.requestWillBeSent / responseReceived 收集，环形缓冲最近 200 条），返回方法/状态码/URL 列表。只读操作。未 attach 时返回提示与缓冲中残留。',
+      parameters: {
+        tabId: tabArg,
+        limit: { type: 'integer', description: '返回最近 N 条，默认 50，上限 200。' },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) { return callTool('network_log', args) },
+    }),
+    defineTool({
+      name: 'rb_network_clear',
+      description: '清空指定标签页的网络日志缓冲（rb_network_log 的配套操作，只影响缓冲，不产生浏览器副作用）。',
+      parameters: {
+        tabId: tabArg,
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) { return callTool('network_clear', args) },
+    }),
+    defineTool({
+      name: 'rb_info',
+      description: '返回被控端环境信息（排障先跑）：浏览器 UA、扩展版本、连接状态（WS 在线）、锁定状态、已 attach 的 tab 清单；给 tabId 时附带该 tab 的 attach 状态与最近一次原生弹窗记录。无副作用。',
+      parameters: {
+        tabId: { type: 'integer', description: '可选标签页 id：附带该 tab 的 attach 与弹窗信息。' },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) {
+        // tabId 走 params：info 是系统级读命令，不在扩展侧触发 assert/attach（无横幅副作用）
+        return svc.call({ tabId: null, type: 'info', params: { tabId: args.tabId ?? null } })
+      },
+    }),
+    defineTool({
+      name: 'rb_dialog',
+      description: '设置指定标签页的原生弹窗（alert/confirm/prompt，Page.javascriptDialogOpening）应答策略：accept 自动确认 / dismiss 自动取消 / manual（默认，不自动应答，弹窗记录可在 rb_info 里查看）。返回当前策略与最近弹窗记录。算写操作（受 readOnly 策略约束）。',
+      parameters: {
+        tabId: tabArg,
+        action: {
+          type: 'string', required: true,
+          description: '应答策略：accept（自动确认）/ dismiss（自动取消）/ manual（默认，返回弹窗信息让 agent 决定）。',
+        },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) {
+        if (!['accept', 'dismiss', 'manual'].includes(args.action)) {
+          throw new RbError('BAD_ARGS', 'rb_dialog.action 只接受 accept / dismiss / manual')
+        }
+        return callTool('dialog', args)
+      },
+    }),
+    defineTool({
+      name: 'rb_emulate',
+      description: '设备视口切换（Emulation.setDeviceMetricsOverride）：preset=mobile（390x844@3x）/ desktop（1440x900@1x），或自定义 width/height；reset=true 恢复真实视口。算写操作（受 readOnly 策略约束）。',
+      parameters: {
+        tabId: tabArg,
+        preset: { type: 'string', description: '预设：mobile / desktop。与自定义宽高二选一。' },
+        width: { type: 'integer', description: '自定义视口宽（px）。' },
+        height: { type: 'integer', description: '自定义视口高（px）。' },
+        deviceScaleFactor: { type: 'integer', description: '自定义设备缩放比，默认 1。' },
+        mobile: { type: 'boolean', description: '自定义时是否按移动设备 UA/布局处理，默认 false。' },
+        reset: { type: 'boolean', description: 'true 时清除模拟、恢复真实视口（无需其它参数）。' },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+      async execute(args) {
+        if (!args.preset && !args.width && !args.height && !args.reset) {
+          throw new RbError('BAD_ARGS', 'rb_emulate 需要 preset=mobile/desktop、自定义 width/height、或 reset=true')
+        }
+        return callTool('emulate', args)
+      },
+    }),
+    defineTool({
+      name: 'rb_pdf',
+      description: '把指定标签页的当前页面导出为 PDF（Page.printToPDF，base64 dataUrl 返回）——请把 dataUrl 解码存为 .pdf 文件后查看。只读操作。',
+      parameters: {
+        tabId: tabArg,
+        landscape: { type: 'boolean', description: '横向打印，默认纵向。' },
+        printBackground: { type: 'boolean', description: '是否打印背景图形，默认 true。' },
+      },
+      output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify({ ...v, dataUrl: v?.dataUrl ? `[base64 pdf, ${String(v.dataUrl).length} chars]` : undefined }) }] },
+      async execute(args) { return callTool('pdf', args) },
     }),
   ]
 

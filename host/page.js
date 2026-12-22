@@ -49,6 +49,17 @@ export function pairingPageHtml() {
 </div>
 
 <div class="card">
+  <h2 style="margin-top:0">安全策略（服务端拦截，零副作用）</h2>
+  <div class="row">
+    <label><input type="checkbox" id="readOnly"> 只读模式 readOnly（拒绝 navigate/click/type/press/hover/scroll/evaluate/cdp/emulate/dialog 等写操作，读操作保留）</label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="allowScript"> 允许脚本执行 allowScript（关闭后单独拒绝 rb_evaluate / Runtime.evaluate 类命令）</label>
+  </div>
+  <p class="muted">被拦命令在插件服务端即拒绝、不下发到浏览器，错误码 <code>blocked_by_policy</code>。策略持久化，重启生效保留。</p>
+</div>
+
+<div class="card">
   <h2 style="margin-top:0">被控端标签清单</h2>
   <table id="tabs"><thead><tr><th>tabId</th><th>标题</th><th>URL</th><th>可调试</th></tr></thead><tbody></tbody></table>
 </div>
@@ -86,7 +97,7 @@ async function refresh () {
         '</td><td>' + (t.debuggable ? '是' : '否（' + esc(t.reason || '内部页') + '）') + '</td>'
       tb.appendChild(tr)
     }
-    var ab = document.querySelector('#audit tbody'); ab.innerHTML = ''
+var ab = document.querySelector('#audit tbody'); ab.innerHTML = ''
     for (var a of (s.audit || []).slice(-100).reverse()) {
       var tr2 = document.createElement('tr')
       tr2.innerHTML = '<td>' + esc(a.ts && a.ts.replace('T', ' ').slice(0, 19)) + '</td><td>' +
@@ -95,9 +106,19 @@ async function refresh () {
         '</td><td class="muted">' + esc(a.ok === false ? ('失败: ' + (a.error || '')) : (a.params || a.result || '')) + '</td>'
       ab.appendChild(tr2)
     }
+    $('readOnly').checked = Boolean(s.policy && s.policy.readOnly)
+    $('allowScript').checked = s.policy ? s.policy.allowScript !== false : true
   } catch (e) {
     $('status').innerHTML = '<span class="bad">状态获取失败：' + esc(e.message) + '</span>'
   }
+}
+$('readOnly').onchange = $('allowScript').onchange = async function () {
+  await fetch('/api/remote-browser/panel/policy', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ readOnly: $('readOnly').checked, allowScript: $('allowScript').checked }),
+  })
+  refresh()
 }
 $('copy').onclick = async function () {
   try { await navigator.clipboard.writeText($('token').textContent); $('copy').textContent = '已复制' }

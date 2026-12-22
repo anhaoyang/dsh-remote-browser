@@ -14,13 +14,16 @@
   .dbg { background: #1a7f3722; } .nodbg { background: #c6282822; }
   .muted { opacity: .6; margin-top: 8px; }
   a { color: inherit; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  #lockBtn { cursor: pointer; border-radius: 6px; border: 1px solid #8886; padding: 2px 10px; white-space: nowrap; }
+  #lockBtn.locked { background: #c62828; color: #fff; border-color: #c62828; }
 </style>
 </head>
 <body>
 <h3>remote-chrome-extension</h3>
-<div id="conn">…</div>
+<div class="row"><div id="conn" style="flex:1">…</div><button id="lockBtn"></button></div>
 <table id="tabs"></table>
-<p class="muted">✓ = 可被 DSH 控制（attach 成功过的 tab 标 ●）；chrome:// 内部页与 Web Store 不可调试。点击行可在新 tab 打开链接。<a href="options.html" target="_blank">打开设置</a></p>
+<p class="muted">✓ = 可被 DSH 控制（attach 成功过的 tab 标 ●）；chrome:// 内部页与 Web Store 不可调试。锁定后扩展拒绝一切远程控制命令（连接保持，图标显示红色 LOCK）。点击行可在新 tab 打开链接。<a href="options.html" target="_blank">打开设置</a></p>
 <script src="popup.js"></script>
 </body>
 </html>

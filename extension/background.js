@@ -25,6 +25,7 @@ const NON_DEBUGGABLE_PREFIXES = [
 ]
 
 let cfg = { baseUrl: '', token: '' }
+let locked = true // 扩展端锁定开关：storage 读不出时按已锁定处理（fail-closed）
 let lastAckCmd = { ts: 0, seq: 0 }
 const executed = new Set() // 本 SW 生命周期内已执行的命令 id（防长轮询重复下发重复执行）
 const attached = new Set() // 当前已 attach 的 tabId
@@ -44,6 +45,49 @@ async function getCfg() {
     token: String(stored.token ?? ''),
   }
   return cfg
+}
+
+/* ---------------- 锁定开关（popup 一键生效；锁定只拒命令，WS 保持在线） ---------------- */
+
+function updateBadge() {
+  try {
+    if (locked) {
+      chrome.action.setBadgeText({ text: 'LOCK' })
+      chrome.action.setBadgeBackgroundColor({ color: '#c62828' })
+    } else {
+      chrome.action.setBadgeText({ text: '' })
+    }
+  } catch { /* ignore */ }
+}
+
+async function loadLock() {
+  try {
+    const { locked: v } = await chrome.storage.local.get('locked')
+    locked = v !== false // fail-closed：读不出（undefined）按已锁定
+  } catch { locked = true }
+  updateBadge()
+}
+
+/** popup 点按钮写 storage，这里同步内存态并刷徽标。 */
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && 'locked' in changes) {
+    locked = changes.locked.newValue !== false
+    updateBadge()
+    log(locked ? '扩展已锁定：拒绝一切远程控制命令' : '扩展已解锁')
+  }
+})
+
+/** Agent 经 rb_navigate / 新开标签时收进 Chrome 标签分组「DSH」。失败不阻塞。 */
+async function groupDshTab(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId)
+    const groups = await chrome.tabGroups.query({ windowId: tab.windowId, title: 'DSH' })
+    const gid = await chrome.tabs.group({ tabIds: tabId, groupId: groups.length ? groups[0].id : undefined })
+    if (!groups.length) await chrome.tabGroups.update(gid, { title: 'DSH' })
+    return { grouped: true }
+  } catch (err) {
+    return { grouped: false, reason: err?.message ?? String(err) }
+  }
 }
 
 function ready() {
@@ -114,6 +158,7 @@ async function ensureAttach(tabId, { focus = false } = {}) {
     // attach 成功后各域按需启用（enable 幂等）
     await dbgSend(tabId, 'Page.enable').catch(() => {})
     await dbgSend(tabId, 'Runtime.enable').catch(() => {})
+    await dbgSend(tabId, 'Log.enable').catch(() => {}) // rb_console_log：console/浏览器日志事件源
   }
   // 交互类命令（navigate/click/type）把 tab 带到前台，让用户看见 Agent 在做什么
   if (focus) await dbgSend(tabId, 'Page.bringToFront', {}).catch(() => {})
@@ -124,6 +169,48 @@ chrome.debugger.onDetach.addListener((source) => {
   if (tabId != null) {
     attached.delete(tabId)
     log(`tab ${tabId} debugger 分离（黄条被取消或 DevTools 接管），下次命令自动重 attach`)
+  }
+})
+
+/* ---------------- console / network / dialog 事件收集（仅 attach 期间有效） ---------------- */
+
+const CONSOLE_CAP = 200
+const NET_CAP = 200
+const consoleBufs = new Map() // tabId -> [{ ts, kind, text }]（环形，见 pushRing）
+const netBufs = new Map() // tabId -> [{ ts, phase, method?, url?, status? }]
+const lastDialogs = new Map() // tabId -> 最近一次 Page.javascriptDialogOpening
+const dialogPolicies = new Map() // tabId -> 'accept' | 'dismiss' | 'manual'（缺省 manual）
+
+function pushRing(map, tabId, entry, cap) {
+  if (!map.has(tabId)) map.set(tabId, [])
+  const buf = map.get(tabId)
+  buf.push({ ts: Date.now(), ...entry })
+  if (buf.length > cap) buf.splice(0, buf.length - cap)
+}
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  const tabId = source?.tabId
+  if (tabId == null) return
+  if (method === 'Runtime.consoleAPICalled') {
+    pushRing(consoleBufs, tabId, {
+      kind: String(params?.type ?? 'log'),
+      text: (params?.args ?? []).map((a) => (a.value !== undefined ? String(a.value) : (a.description ?? a.type ?? ''))).join(' '),
+    }, CONSOLE_CAP)
+  } else if (method === 'Log.entryAdded') {
+    pushRing(consoleBufs, tabId, {
+      kind: `log:${params?.level ?? 'info'}`,
+      text: `[${params?.source ?? ''}] ${params?.text ?? ''}`,
+    }, CONSOLE_CAP)
+  } else if (method === 'Network.requestWillBeSent') {
+    pushRing(netBufs, tabId, { phase: 'request', method: params?.request?.method, url: params?.request?.url }, NET_CAP)
+  } else if (method === 'Network.responseReceived') {
+    pushRing(netBufs, tabId, { phase: 'response', status: params?.response?.status, url: params?.response?.url }, NET_CAP)
+  } else if (method === 'Page.javascriptDialogOpening') {
+    lastDialogs.set(tabId, { ts: Date.now(), type: params?.type ?? '', message: params?.message ?? '', url: params?.url ?? '' })
+    const policy = dialogPolicies.get(tabId) ?? 'manual'
+    if (policy === 'accept' || policy === 'dismiss') {
+      dbgSend(tabId, 'Page.handleJavaScriptDialog', { accept: policy === 'accept' }).catch(() => {})
+    }
   }
 })
 
@@ -231,12 +318,14 @@ function waitLoad(tabId, timeoutMs) {
   })
 }
 
+/** rb_console_log / rb_network_log / rb_network_clear 只读缓冲：不自动 attach（无横幅副作用）。 */
+const NO_ATTACH_TYPES = new Set(['console_log', 'network_log', 'network_clear'])
+
 const HANDLERS = {
   /** 系统命令：标签清单（无 attach，chrome.tabs 即可）。 */
   async tabs() {
     const tabs = await chrome.tabs.query({})
-    return {
-      tabs: tabs.slice(0, 100).map((t) => {
+    const rows = await Promise.all(tabs.slice(0, 100).map(async (t) => {
         const url = t.url ?? t.pendingUrl ?? ''
         const nonDebuggable = NON_DEBUGGABLE_PREFIXES.some((p) => url.startsWith(p))
         return {
@@ -244,9 +333,13 @@ const HANDLERS = {
           active: Boolean(t.active),
           debuggable: !nonDebuggable && url !== '',
           reason: nonDebuggable ? '内部页/商店' : url === '' ? '无 URL' : undefined,
+          groupId: t.groupId != null && t.groupId !== -1 ? t.groupId : null,
+          groupTitle: t.groupId != null && t.groupId !== -1
+            ? await chrome.tabGroups.get(t.groupId).then((g) => g.title).catch(() => undefined)
+            : undefined,
         }
-      }),
-    }
+    }))
+    return { tabs: rows }
   },
 
   async navigate(tabId, p) {
@@ -256,7 +349,8 @@ const HANDLERS = {
     await waitLoad(tabId, p.timeoutMs ?? 30_000)
     const url = await evalInPage(tabId, 'location.href').catch(() => tab.url)
     const title = await evalInPage(tabId, 'document.title').catch(() => tab.title)
-    return { url, title }
+    const grouped = await groupDshTab(tabId) // 分组失败不阻塞导航本身
+    return { url, title, ...grouped }
   },
 
   /** AX 快照：原始节点表交插件格式化（ref 映射留服务端，SW 被杀不丢）。 */
@@ -473,6 +567,103 @@ const HANDLERS = {
       await sleep(300)
     }
   },
+
+  /** rb_console_log：attach 期间收集的 console 日志环形缓冲（最近 N 条）。 */
+  async console_log(tabId, p) {
+    const buf = consoleBufs.get(tabId) ?? []
+    const limit = Math.min(Math.max(p?.limit ?? 50, 1), CONSOLE_CAP)
+    return {
+      attached: attached.has(tabId),
+      note: attached.has(tabId) ? undefined : '当前未 attach：收集仅在 CDP attach 期间有效（执行一次 rb_snapshot 等命令即可触发 attach），以下为缓冲中残留',
+      total: buf.length,
+      logs: buf.slice(-limit).map((e) => ({ kind: e.kind, text: e.text, ts: e.ts })),
+    }
+  },
+
+  /** rb_network_log：attach 期间收集的 HTTP 请求/响应环形缓冲（最近 N 条）。 */
+  async network_log(tabId, p) {
+    const buf = netBufs.get(tabId) ?? []
+    const limit = Math.min(Math.max(p?.limit ?? 50, 1), NET_CAP)
+    return {
+      attached: attached.has(tabId),
+      note: attached.has(tabId) ? undefined : '当前未 attach：收集仅在 CDP attach 期间有效（执行一次 rb_snapshot 等命令即可触发 attach），以下为缓冲中残留',
+      total: buf.length,
+      entries: buf.slice(-limit),
+    }
+  },
+
+  /** rb_network_clear：清空网络日志缓冲（只动缓冲，无浏览器副作用）。 */
+  async network_clear(tabId) {
+    netBufs.delete(tabId)
+    return { cleared: true }
+  },
+
+  /** rb_info：排障信息（浏览器 UA / 扩展版本 / 连接状态）。tabId 经 params 传入，系统级命令不 attach。 */
+  async info(_tabId, p) {
+    const tabId = p?.tabId
+    const base = {
+      userAgent: navigator.userAgent,
+      extensionVersion: chrome.runtime.getManifest().version,
+      wsOnline: wsOnline(),
+      baseUrl: cfg.baseUrl || null,
+      locked,
+      attachedTabs: [...attached],
+    }
+    if (tabId != null) {
+      return { ...base, tabAttached: attached.has(tabId), lastDialog: lastDialogs.get(tabId) ?? null }
+    }
+    return base
+  },
+
+  /** rb_dialog：设置原生弹窗应答策略并回最近弹窗记录。 */
+  async dialog(tabId, p) {
+    const action = ['accept', 'dismiss', 'manual'].includes(p?.action) ? p.action : 'manual'
+    dialogPolicies.set(tabId, action)
+    return { policy: action, lastDialog: lastDialogs.get(tabId) ?? null }
+  },
+
+  /** rb_emulate：设备视口模拟（Emulation.setDeviceMetricsOverride）。 */
+  async emulate(tabId, p) {
+    await assertDebuggable(tabId)
+    await ensureAttach(tabId)
+    if (p?.reset) {
+      await dbgSend(tabId, 'Emulation.clearDeviceMetricsOverride', {})
+      return { reset: true }
+    }
+    const PRESETS = {
+      mobile: { width: 390, height: 844, deviceScaleFactor: 3, mobile: true },
+      desktop: { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
+    }
+    let m = PRESETS[p?.preset]
+    if (!m && p?.width && p?.height) {
+      m = {
+        width: Number(p.width), height: Number(p.height),
+        deviceScaleFactor: Number(p.deviceScaleFactor ?? 1), mobile: p.mobile === true,
+      }
+    }
+    if (!m) throw new Error('rb_emulate 需要 preset=mobile/desktop 或自定义 width/height')
+    await dbgSend(tabId, 'Emulation.setDeviceMetricsOverride', {
+      ...m,
+      screenOrientation: m.mobile
+        ? { type: 'portraitPrimary', angle: 0 }
+        : { type: 'landscapePrimary', angle: 0 },
+    })
+    return { emulated: m }
+  },
+
+  /** rb_pdf：当前页导出 PDF（Page.printToPDF，base64 dataUrl 返回）。 */
+  async pdf(tabId, p) {
+    await assertDebuggable(tabId)
+    await ensureAttach(tabId)
+    const opts = { printBackground: p?.printBackground !== false }
+    if (p?.landscape) opts.landscape = true
+    const r = await dbgSend(tabId, 'Page.printToPDF', opts)
+    return {
+      format: 'pdf',
+      dataUrl: `data:application/pdf;base64,${r?.data ?? ''}`,
+      note: 'base64 PDF dataUrl，请解码存为 .pdf 文件后查看',
+    }
+  },
 }
 
 /** 800ms 内无新网络请求视为空闲（基于 Network 事件计数）。 */
@@ -578,9 +769,14 @@ function dispatch(cmd) {
 
   const started = Date.now()
   const run = async () => {
+    if (locked) {
+      // 锁定期拒命令但不断连接：错误走正常 result 回传，WS 保持在线
+      throw new Error('已锁定：本扩展当前拒绝一切远程控制命令（fail-closed）。请在扩展 popup 里点击「解锁」恢复')
+    }
     const handler = HANDLERS[type]
     if (!handler) throw new Error(`未知命令类型: ${type}`)
-    if (tabId != null) {
+    // console/network 日志读取不自动 attach（明确提示代替横幅）；其余 tab 命令按需 attach
+    if (tabId != null && !NO_ATTACH_TYPES.has(type)) {
       trackNetwork(tabId)
       await assertDebuggable(tabId)
       await ensureAttach(tabId)
@@ -601,6 +797,13 @@ function dispatch(cmd) {
     },
   )
 }
+
+// Agent 会话期间（WS 在线）新开标签自动收进「DSH」分组；用户自己开标签时若 WS
+// 离线则不受影响。分组失败静默（不阻塞开标签）。
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!wsOnline() || tab?.id == null) return
+  void groupDshTab(tab.id)
+})
 
 /** ack 游标：已消费的最大命令 id，编码为 "<ts10>.<seq10>"（服务端按数值分解比较）。 */
 function noteConsumed(id) {
@@ -649,7 +852,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // popup 询问运行状态（attach 清单、最近错误）
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'getState') {
-    sendResponse({ attachedTabs: [...attached], configured: Boolean(cfg.baseUrl && cfg.token) })
+    sendResponse({ attachedTabs: [...attached], configured: Boolean(cfg.baseUrl && cfg.token), locked })
     return false
   }
   if (msg?.type === 'testConn') {
@@ -700,6 +903,7 @@ function runKeepAlive() {
 // SW 冷启动入口：读配置 → 心跳 → 保活 → 主循环（for await 挂起即保活）
 void (async () => {
   await getCfg()
+  await loadLock()
   void sendHeartbeat('startup')
   log('service worker 启动，进入长轮询循环')
   if (cfg.baseUrl) runKeepAlive()

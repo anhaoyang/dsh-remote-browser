@@ -17,7 +17,7 @@
 
 ## 这是什么
 
-- **DSH 插件**（本仓库根）：跑在 DSH 里的控制端。注册 `/remote-chrome-extension` 配对页、`/api/remote-browser/*` 扩展通道，并向 Agent 暴露 12 个 `rb_*` 浏览器工具。
+- **DSH 插件**（本仓库根）：跑在 DSH 里的控制端。注册 `/remote-chrome-extension` 配对页、`/api/remote-browser/*` 扩展通道，并向 Agent 暴露 19 个 `rb_*` 浏览器工具。
 - **Chrome 扩展**（`extension/`）：跑在你浏览器里的被控端。用 `chrome.debugger`（CDP）驱动标签页，主动出站连接插件。
 
 和两类常见方案的定位差异：
@@ -88,6 +88,12 @@ pnpm add github:anhaoyang/dsh-remote-browser
 | `rb_screenshot` | 整页/可视区/元素截图（base64 dataUrl） |
 | `rb_cdp` | 原始 CDP 命令透传（escape hatch，覆盖 rb_* 未覆盖的能力） |
 | `rb_wait` | 等 URL / 元素出现 / 文本包含 / 网络空闲 |
+| `rb_console_log` | 抓取标签页 console 日志（CDP attach 期间收集，环形缓冲） |
+| `rb_network_log` / `rb_network_clear` | 抓取 HTTP 请求/响应记录（方法/状态码/URL）；配套清缓冲 |
+| `rb_info` | 浏览器 UA / 扩展版本 / 连接状态（排障先跑） |
+| `rb_dialog` | 原生弹窗应答策略 accept / dismiss / manual（默认） |
+| `rb_emulate` | 设备视口切换 mobile / desktop / 自定义宽高 |
+| `rb_pdf` | 当前页导出 PDF（base64 dataUrl） |
 
 ## 配对与安全
 

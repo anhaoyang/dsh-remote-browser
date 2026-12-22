@@ -18,6 +18,17 @@ async function render() {
     ? '<span class="ok">已配置</span>：' + esc(baseUrl) + (attached.length ? `（attach 中 ${attached.length} 个 tab）` : '（未 attach 任何 tab）')
     : '<span class="bad">未配置</span>：请先在设置里填 DSH 地址与配对 token'
 
+  // 锁定开关：状态存 chrome.storage.local.locked，读不出按已锁定（fail-closed）
+  const { locked: storedLock } = await chrome.storage.local.get('locked')
+  const isLocked = storedLock !== false
+  const lockBtn = $('lockBtn')
+  lockBtn.textContent = isLocked ? '🔒 已锁定（点击解锁）' : '🔓 未锁定（点击锁定）'
+  lockBtn.className = isLocked ? 'locked' : ''
+  lockBtn.onclick = async () => {
+    await chrome.storage.local.set({ locked: !isLocked })
+    render()
+  }
+
   const rows = tabs.slice(0, 30).map((t) => {
     const url = t.url ?? t.pendingUrl ?? ''
     const dbg = url && !NON_DEBUGGABLE.some((p) => url.startsWith(p))

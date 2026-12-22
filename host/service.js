@@ -6,6 +6,8 @@
  *  - 命令队列：per-tab FIFO（tabId 为 null 的系统命令不受 per-tab 串行约束），
  *    每条命令带超时，超时标记失败并丢弃迟到结果；ack 游标去重（扩展回传已消费的最大命令 id）。
  *  - 被控端状态：tabs 上报缓存、heartbeat、审计日志（内存环形缓冲）。
+ *  - 服务端策略：readOnly（拒绝写操作类命令）/ allowScript（拒绝脚本执行类命令），
+ *    被拦命令在服务端即拒绝、不下发到浏览器（零副作用），错误码 blocked_by_policy。
  *  - ref → backendDOMNodeId 映射（rb_snapshot 产出，rb_click 等消费），短 TTL，页面跳航后失效。
  *
  * 协议语义（与扩展约定，勿随意改动）：
@@ -41,7 +43,20 @@ const DEFAULT_TIMEOUTS = {
   evaluate: 15_000,
   cdp: 20_000,
   wait: 60_000,
+  console_log: 15_000,
+  network_log: 15_000,
+  network_clear: 10_000,
+  info: 10_000,
+  dialog: 10_000,
+  emulate: 10_000,
+  pdf: 30_000,
 }
+
+/** 服务端策略视为「写操作」的命令类型：readOnly=true 时在服务端即拒绝（不下发）。 */
+const WRITE_TYPES = new Set([
+  'navigate', 'click', 'type', 'press', 'hover', 'scroll', 'evaluate', 'cdp',
+  'emulate', 'dialog',
+])
 
 /** rb_snapshot 输出仅保留的 AX 角色：可交互节点 + 关键文本。 */
 export const INTERACTIVE_ROLES = new Set([
@@ -62,6 +77,8 @@ export class RemoteBrowserService {
   constructor({ logger } = {}) {
     this.logger = logger
     this.token = null
+    // 服务端策略（readOnly / allowScript），持久化在 state.json
+    this.policy = { readOnly: false, allowScript: true }
     // 被控端状态
     this.tabs = []
     this.tabsAt = 0
@@ -94,7 +111,11 @@ export class RemoteBrowserService {
     fs.mkdirSync(this.dataDir, { recursive: true })
     try {
       const raw = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))
-      if (raw?.token && typeof raw.token === 'string') this.token = raw.token
+        if (raw?.token && typeof raw.token === 'string') this.token = raw.token
+        if (raw?.policy && typeof raw.policy === 'object') {
+          if (typeof raw.policy.readOnly === 'boolean') this.policy.readOnly = raw.policy.readOnly
+          if (typeof raw.policy.allowScript === 'boolean') this.policy.allowScript = raw.policy.allowScript
+        }
     } catch {
       /* 首次启动无状态文件，属正常 */
     }
@@ -132,9 +153,39 @@ export class RemoteBrowserService {
   persist() {
     try {
       fs.mkdirSync(this.dataDir, { recursive: true })
-      fs.writeFileSync(this.stateFile, JSON.stringify({ token: this.token }, null, 2))
+      fs.writeFileSync(this.stateFile, JSON.stringify({ token: this.token, policy: this.policy }, null, 2))
     } catch (err) {
       this.logger?.error?.('rb', `token 持久化失败：${err?.message ?? err}`)
+    }
+  }
+
+  /** 更新服务端策略（配对页面板调用）。 */
+  setPolicy(patch = {}) {
+    if (typeof patch.readOnly === 'boolean') this.policy.readOnly = patch.readOnly
+    if (typeof patch.allowScript === 'boolean') this.policy.allowScript = patch.allowScript
+    this.persist()
+    this.auditPush({ dir: 'policy', readOnly: this.policy.readOnly, allowScript: this.policy.allowScript })
+    return { ...this.policy }
+  }
+
+  /**
+   * 服务端策略拦截：被拦命令在这里抛错、不进入队列（零副作用，不下发到浏览器）。
+   *  - readOnly=true：拒绝一切写操作类命令（navigate/click/type/press/hover/scroll/
+   *    evaluate/cdp/emulate/dialog）；读操作（snapshot/list_tabs/screenshot/wait/info/
+   *    console_log/network_log/network_clear/pdf）保留。
+   *  - allowScript=false：单独拒绝脚本执行（evaluate 命令，及经 cdp 透传的
+   *    Runtime.evaluate / Runtime.callFunctionOn——rb_evaluate 走的就是后者）。
+   */
+  enforcePolicy(type, method) {
+    const isEval = type === 'evaluate' ||
+      (type === 'cdp' && /^Runtime\.(evaluate|callFunctionOn)/.test(String(method ?? '')))
+    if (isEval && !this.policy.allowScript) {
+      throw new RbError('BLOCKED_BY_POLICY',
+        '已被服务端策略拦截：allowScript=false 拒绝脚本执行类命令。请在配对页打开「允许脚本执行（allowScript）」后重试')
+    }
+    if (WRITE_TYPES.has(type) && this.policy.readOnly) {
+      throw new RbError('BLOCKED_BY_POLICY',
+        `已被服务端策略拦截：readOnly=true 拒绝写操作类命令（${type}）。请在配对页关闭「只读模式（readOnly）」后重试`)
     }
   }
 
@@ -184,6 +235,7 @@ export class RemoteBrowserService {
     if (stale) {
       throw new RbError('NOT_CONNECTED', '被控端扩展未连接（无近期心跳）。请在被控浏览器检查扩展的 options 配置与连接状态')
     }
+    this.enforcePolicy(type, method)
     const id = `cmd_${Date.now().toString(36)}_${(++this.cmdSeq).toString(36)}`
     const effective = Math.min(timeoutMs ?? DEFAULT_TIMEOUTS[type] ?? 15_000, 300_000)
     this.auditPush({ dir: 'out', id, tabId, type, method, params: this.summarize(params) })
