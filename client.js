@@ -68,7 +68,7 @@ window.__ModuleLoader__.load({
       // fetch 失败时回退 window.location.origin。
       React.useEffect(() => {
         let alive = true;
-        fetch(PANEL_URL.replace(/\/$/, '') + '/state', { credentials: 'same-origin' })
+        fetch('/api/remote-browser/panel/state', { credentials: 'same-origin' })
           .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
           .then((s) => { if (alive) setOrigin(s.serverOrigin || window.location.origin); })
           .catch(() => { if (alive) setOrigin(window.location.origin); });
