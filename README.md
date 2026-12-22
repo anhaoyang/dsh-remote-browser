@@ -20,8 +20,6 @@
 - **DSH 插件**（本仓库根）：跑在 DSH 里的控制端。注册 `/remote-chrome-extension` 配对页、`/api/remote-browser/*` 扩展通道，并向 Agent 暴露 19 个 `rb_*` 浏览器工具。
 - **Chrome 扩展**（`extension/`）：跑在你浏览器里的被控端。用 `chrome.debugger`（CDP）驱动标签页，主动出站连接插件。
 
-和两类常见方案的定位差异：
-
 | | 本项目 | dsh-browser-cdp / browser-control 类（本机桥） | Playwright / Puppeteer MCP |
 |---|---|---|---|
 | 浏览器 | 你的真实 Chrome（全登录态） | 你的真实 Chrome（全登录态） | 自动下载的独立实例 |
