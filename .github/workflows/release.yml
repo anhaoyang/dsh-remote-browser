@@ -20,13 +20,15 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           EXT_VER=$(node -p "require('./extension/manifest.json').version")
-          PLUGIN_VER=$(node -p "require('./plugin/package.json').version")
+          PLUGIN_VER=$(node -p "require('./package.json').version")
           echo "tag=$TAG ext=$EXT_VER plugin=$PLUGIN_VER"
           [ "$TAG" = "$EXT_VER" ] || { echo "::error::extension/manifest.json version ($EXT_VER) != tag ($TAG)"; exit 1; }
           [ "$TAG" = "$PLUGIN_VER" ] || { echo "::error::plugin/package.json version ($PLUGIN_VER) != tag ($TAG)"; exit 1; }
 
-      - name: Build tarball
-        run: tar czf "remote-chrome-extension-${GITHUB_REF_NAME}.tar.gz" plugin extension
+      - name: Build extension zip
+        run: |
+          cd extension
+          zip -r "../remote-chrome-extension-${GITHUB_REF_NAME}.zip" .
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -36,11 +38,8 @@ jobs:
             DSH 远程浏览器控制插件 + Chrome 扩展。
 
             ## 安装
-            ```bash
-            tar xzf remote-chrome-extension-*.tar.gz
-            # DSH 插件：设置 → 插件管理 → 从目录安装，指向解压出的 plugin/
-            # Chrome 扩展：chrome://extensions → 加载已解压的扩展程序 → extension/
-            ```
-            配对流程见 [extension/README.md](https://github.com/${{ github.repository }}/blob/main/extension/README.md)。
-          files: remote-chrome-extension-*.tar.gz
+            - DSH 插件：`pnpm add github:anhaoyang/dsh-remote-browser#<tag>`（或插件管理指向仓库根目录，先 `npm install`）
+            - Chrome 扩展：解压 `remote-chrome-extension-*.zip` → `chrome://extensions` → 加载已解压的扩展程序
+            配对流程见 [README](https://github.com/${{ github.repository }}#配对与安全)。
+          files: remote-chrome-extension-*.zip
           generate_release_notes: true
