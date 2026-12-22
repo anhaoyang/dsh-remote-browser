@@ -140,14 +140,21 @@ export function apply(ctx) {
       if (!wsAttached) wsAttached = svc.attachWsServer(req.socket?.server) ?? false
       try {
         const body = req.method === 'POST' ? await readBody(req) : {}
-        json(res, 200, await handler(body))
+        // 服务端按本次请求头推导真实外部地址：反代下取 x-forwarded-*，
+        // 直连（桌面端带端口）取 Host 原样，避免前端用 window.location.origin 猜错。
+        const h = req.headers ?? {}
+        const proto = String(h['x-forwarded-proto'] ?? 'http').split(',')[0].trim()
+        const host = String(h['x-forwarded-host'] ?? h.host ?? '').split(',')[0].trim()
+        const serverOrigin = host ? `${proto}://${host}` : ''
+        json(res, 200, await handler(body, { serverOrigin }))
       } catch (err) {
         json(res, httpStatus(err instanceof RbError ? err.code : 'INTERNAL'),
           { error: err.message ?? String(err) })
       }
     })
   }
-  panelRoute('/state', () => ({
+  panelRoute('/state', (_body, ctx) => ({
+    serverOrigin: ctx?.serverOrigin ?? '',
     token: svc.token,
     connected: svc.connected(),
     wsOnline: Boolean(svc.ws && svc.ws.readyState === 1),
