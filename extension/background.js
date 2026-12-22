@@ -798,13 +798,6 @@ function dispatch(cmd) {
   )
 }
 
-// Agent 会话期间（WS 在线）新开标签自动收进「DSH」分组；用户自己开标签时若 WS
-// 离线则不受影响。分组失败静默（不阻塞开标签）。
-chrome.tabs.onCreated.addListener((tab) => {
-  if (!wsOnline() || tab?.id == null) return
-  void groupDshTab(tab.id)
-})
-
 /** ack 游标：已消费的最大命令 id，编码为 "<ts10>.<seq10>"（服务端按数值分解比较）。 */
 function noteConsumed(id) {
   const m = /^cmd_([0-9a-z]+)_([0-9a-z]+)$/.exec(id)
