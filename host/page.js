@@ -38,7 +38,7 @@ export function pairingPageHtml(origin = '') {
 </head>
 <body>
 <h1>remote-chrome-extension · 远程浏览器控制配对</h1>
-<p class="muted">被控端 = 你浏览器里装的 Chrome 扩展（remote-chrome-extension）。在扩展 options 页填入本页的 token 即完成配对。</p>
+<p class="muted">被控端 = 你浏览器里装的 <a href="https://github.com/anhaoyang/dsh-remote-browser/releases/latest" target="_blank" rel="noopener">Chrome 扩展（remote-chrome-extension）</a>。在扩展 options 页填入本页的 token 即完成配对。</p>
 <div id="httpWarn"></div>
 
 <div class="card">
