@@ -173,6 +173,11 @@ export function apply(ctx) {
     }
     return { ...svc.policy }
   })
+  // 主动探活：向扩展下发系统命令 tabs，要求回传最新标签清单（同时确认客户端存活）
+  panelRoute('/probe', async () => {
+    const tabs = await svc.call({ tabId: null, type: 'tabs', timeoutMs: 8000 })
+    return { ok: true, tabs }
+  })
 
   /* -------- 配对页 -------- */
   reg('exact', '/remote-chrome-extension', (req, res) => {

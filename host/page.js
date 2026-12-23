@@ -37,7 +37,7 @@ export function pairingPageHtml(origin = '') {
 <div id="httpWarn"></div>
 
 <div class="card">
-  ${origin ? `<div class="row" style="margin-bottom:8px"><span>服务地址（扩展 options 里填这个）：</span><code class="token" id="origin">${escapeHtml(origin)}</code><button id="copyOrigin">复制</button></div>` : ''}
+  ${origin ? `<div class="row" style="margin-bottom:8px"><span>服务地址：</span><code class="token" id="origin">${escapeHtml(origin)}</code><button id="copyOrigin">复制</button></div>` : ''}
   <div class="row"><span>配对 token：</span><code class="token" id="token">加载中…</code>
     <button id="copy">复制</button><button id="rotate">重新生成</button><button id="revoke">吊销</button></div>
   <p class="muted">吊销后扩展下一次轮询立即 401 断开；重新生成会使旧 token 立即失效。</p>
@@ -45,7 +45,7 @@ export function pairingPageHtml(origin = '') {
 
 <div class="card">
   <h2 style="margin-top:0">连接状态</h2>
-  <div id="status" class="status">…</div>
+  <div class="row"><div id="status" class="status" style="flex:1">…</div><button id="probe">刷新</button></div>
   <div id="hbDetail" class="muted"></div>
 </div>
 
@@ -119,6 +119,20 @@ $('readOnly').onchange = $('allowScript').onchange = async function () {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ readOnly: $('readOnly').checked, allowScript: $('allowScript').checked }),
   })
+  refresh()
+}
+$('probe').onclick = async function () {
+  var btn = $('probe')
+  btn.disabled = true; btn.textContent = '探测中…'
+  try {
+    var res = await fetch('/api/remote-browser/panel/probe', { method: 'POST', cache: 'no-store' })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    var r = await res.json()
+    if (r.error) throw new Error(r.error)
+  } catch (e) {
+    alert('探活失败：' + e.message)
+  }
+  btn.disabled = false; btn.textContent = '刷新'
   refresh()
 }
 $('copy').onclick = async function () {
