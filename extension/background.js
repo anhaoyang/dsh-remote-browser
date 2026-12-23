@@ -47,7 +47,7 @@ async function getCfg() {
   return cfg
 }
 
-/* ---------------- 锁定开关（popup 一键生效；锁定只拒命令，WS 保持在线） ---------------- */
+/* ---------------- 被控开关（popup 一键生效；关闭被控只拒命令，WS 保持在线） ---------------- */
 
 function updateBadge() {
   try {
@@ -73,22 +73,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && 'locked' in changes) {
     locked = changes.locked.newValue !== false
     updateBadge()
-    log(locked ? '扩展已锁定：拒绝一切远程控制命令' : '扩展已解锁')
+    log(locked ? '被控已关闭：拒绝一切远程控制命令' : '被控已开启')
   }
 })
-
-/** Agent 经 rb_navigate / 新开标签时收进 Chrome 标签分组「DSH」。失败不阻塞。 */
-async function groupDshTab(tabId) {
-  try {
-    const tab = await chrome.tabs.get(tabId)
-    const groups = await chrome.tabGroups.query({ windowId: tab.windowId, title: 'DSH' })
-    const gid = await chrome.tabs.group({ tabIds: tabId, groupId: groups.length ? groups[0].id : undefined })
-    if (!groups.length) await chrome.tabGroups.update(gid, { title: 'DSH' })
-    return { grouped: true }
-  } catch (err) {
-    return { grouped: false, reason: err?.message ?? String(err) }
-  }
-}
 
 function ready() {
   if (!cfg.baseUrl) throw new Error('未配置 DSH 地址，请打开扩展 options 页填写')
@@ -349,8 +336,7 @@ const HANDLERS = {
     await waitLoad(tabId, p.timeoutMs ?? 30_000)
     const url = await evalInPage(tabId, 'location.href').catch(() => tab.url)
     const title = await evalInPage(tabId, 'document.title').catch(() => tab.title)
-    const grouped = await groupDshTab(tabId) // 分组失败不阻塞导航本身
-    return { url, title, ...grouped }
+    return { url, title }
   },
 
   /** AX 快照：原始节点表交插件格式化（ref 映射留服务端，SW 被杀不丢）。 */

@@ -37,7 +37,7 @@ export function pairingPageHtml(origin = '') {
 <div id="httpWarn"></div>
 
 <div class="card">
-  ${origin ? `<div class="muted" style="margin-bottom:8px">服务地址（扩展 options 里填这个）：<code class="token" id="origin">${escapeHtml(origin)}</code></div>` : ''}
+  ${origin ? `<div class="row" style="margin-bottom:8px"><span>服务地址（扩展 options 里填这个）：</span><code class="token" id="origin">${escapeHtml(origin)}</code><button id="copyOrigin">复制</button></div>` : ''}
   <div class="row"><span>配对 token：</span><code class="token" id="token">加载中…</code>
     <button id="copy">复制</button><button id="rotate">重新生成</button><button id="revoke">吊销</button></div>
   <p class="muted">吊销后扩展下一次轮询立即 401 断开；重新生成会使旧 token 立即失效。</p>
@@ -125,6 +125,12 @@ $('copy').onclick = async function () {
   try { await navigator.clipboard.writeText($('token').textContent); $('copy').textContent = '已复制' }
   catch { window.getSelection().selectAllChildren($('token')) }
   setTimeout(function () { $('copy').textContent = '复制' }, 1500)
+}
+const co = $('copyOrigin')
+if (co) co.onclick = async function () {
+  try { await navigator.clipboard.writeText($('origin').textContent); co.textContent = '已复制' }
+  catch { window.getSelection().selectAllChildren($('origin')) }
+  setTimeout(function () { co.textContent = '复制' }, 1500)
 }
 $('rotate').onclick = async function () {
   if (!confirm('重新生成 token？旧 token 立即失效，扩展需重新填写。')) return
