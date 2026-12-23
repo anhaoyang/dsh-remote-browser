@@ -297,7 +297,7 @@ export class RemoteBrowserService {
           // 派发后未 ack 不出队：在投递窗口内跳过（防重复下发），超窗重投（SW 被杀导致丢响应时自愈）
           if (c.sentAt && now - c.sentAt < REDELIVER_MS) continue
           if (c.tabId !== null && this.inFlight.has(c.tabId)) continue
-          out.push({ id: c.id, tabId: c.tabId, type: c.type, method: c.method, params: c.params })
+          out.push(this.deliveryShape(c))
           c.sentAt = now
           if (out.length >= 16) break
         }
@@ -413,6 +413,19 @@ export class RemoteBrowserService {
    * 把待派发命令经 WS 推给扩展；WS 不在线时返回 false，由调用方回落 poll 长轮询。
    * 派发即记 sentAt（与 poll 同一套"未 ack 不出队 + 超窗重投"语义）。
    */
+  /**
+   * 下发形状兼容：cdp 类命令的 method 放在信封顶层，但扩展 0.3.5 的
+   * dispatch 只解构 {id,tabId,type,params} 会丢掉 method，导致 HANDLERS.cdp
+   * 报「非法 CDP method: undefined」。这里把 method 收编进 params（新版扩展
+   * 兼容两种形状，旧扩展只认 params 内嵌）。
+   */
+  deliveryShape(c) {
+    const params = c.type === 'cdp' && c.method != null && c.params?.method == null
+      ? { method: c.method, params: c.params }
+      : c.params
+    return { id: c.id, tabId: c.tabId, type: c.type, method: c.method, params }
+  }
+
   wsDispatch() {
     if (!this.ws || this.ws.readyState !== 1) return false
     const out = []
@@ -420,7 +433,7 @@ export class RemoteBrowserService {
     for (const c of [...this.queue]) {
       if (c.sentAt && now - c.sentAt < REDELIVER_MS) continue
       if (c.tabId !== null && this.inFlight.has(c.tabId)) continue
-      out.push({ id: c.id, tabId: c.tabId, type: c.type, method: c.method, params: c.params })
+      out.push(this.deliveryShape(c))
       c.sentAt = now
       if (out.length >= 16) break
     }
@@ -457,7 +470,7 @@ export class RemoteBrowserService {
       for (const c of [...this.queue]) {
         if (c.sentAt && now - c.sentAt < REDELIVER_MS) continue
         if (c.tabId !== null && this.inFlight.has(c.tabId)) continue
-        out.push({ id: c.id, tabId: c.tabId, type: c.type, method: c.method, params: c.params })
+        out.push(this.deliveryShape(c))
         c.sentAt = now
         if (out.length >= 16) break
       }

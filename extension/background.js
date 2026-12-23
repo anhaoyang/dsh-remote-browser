@@ -748,7 +748,12 @@ function wsConnect() {
 }
 
 function dispatch(cmd) {
-  const { id, tabId = null, type, params = {} } = cmd
+  // 服务端把 cdp 类命令的 method 放在信封顶层（service.js 队列形状）；
+  // HANDLERS.cdp 期望从 params 里读 p.method —— 在这里合并进 params，避免丢失。
+  const { id, tabId = null, type, method, params: rawParams = {} } = cmd
+  const params = type === 'cdp' && method != null && rawParams.method == null
+    ? { method, params: rawParams } // 信封顶层 method 收编进 params，供 HANDLERS.cdp 读取
+    : rawParams
   if (executed.has(id)) return // 长轮询重复下发：跳过执行
   executed.add(id)
   if (executed.size > 2000) executed.clear() // 简单防膨胀
