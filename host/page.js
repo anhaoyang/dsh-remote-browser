@@ -101,7 +101,7 @@ async function refresh () {
 var ab = document.querySelector('#audit tbody'); ab.innerHTML = ''
     for (var a of (s.audit || []).slice(-100).reverse()) {
       var tr2 = document.createElement('tr')
-      tr2.innerHTML = '<td>' + esc(a.ts && a.ts.replace('T', ' ').slice(0, 19)) + '</td><td>' +
+      tr2.innerHTML = '<td>' + esc(a.ts && !isNaN(new Date(a.ts)) ? new Date(a.ts).toLocaleString('sv-SE', { hour12: false }) : String(a.ts ?? '')) + '</td><td>' +
         (a.dir === 'out' ? '→ 命令' : '← 结果') + '</td><td>' + esc(a.tabId == null ? '系统' : a.tabId) +
         '</td><td>' + esc(a.type || '') + (a.method ? ' / ' + esc(a.method) : '') +
         '</td><td class="muted">' + esc(a.ok === false ? ('失败: ' + (a.error || '')) : (a.params || a.result || '')) + '</td>'
