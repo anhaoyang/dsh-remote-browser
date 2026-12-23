@@ -29,6 +29,11 @@ export function pairingPageHtml(origin = '') {
   .muted { opacity: .65; font-size: 12.5px; }
   .warn { border-left: 4px solid #e6a700; padding: 6px 10px; background: #e6a7001a; border-radius: 4px; margin-top: 10px; }
   .row { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  #audit { table-layout: fixed; }
+  #audit td, #audit th { word-break: break-all; }
+  #audit .c-t, #audit .c-d, #audit .c-b { white-space: nowrap; }
+  #audit .c-m { opacity: .65; font-size: 12px; }
+  #audit td { line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -68,7 +73,8 @@ export function pairingPageHtml(origin = '') {
 <div class="card">
   <h2 style="margin-top:0">审计日志（最近 100 条）</h2>
   <p class="muted">rb_evaluate / rb_cdp 是任意执行面，所有命令均在此留痕（时间、tab、类型、参数摘要）。</p>
-  <table id="audit"><thead><tr><th>时间</th><th>方向</th><th>tab</th><th>类型</th><th>摘要</th></tr></thead><tbody></tbody></table>
+  <table id="audit"><colgroup><col style="width:118px"><col style="width:44px"><col style="width:44px"><col style="width:150px"><col></colgroup>
+    <thead><tr><th>时间</th><th>方向</th><th>tab</th><th>类型</th><th>摘要</th></tr></thead><tbody></tbody></table>
 </div>
 
 <script>
@@ -101,9 +107,9 @@ async function refresh () {
 var ab = document.querySelector('#audit tbody'); ab.innerHTML = ''
     for (var a of (s.audit || []).slice(-100).reverse()) {
       var tr2 = document.createElement('tr')
-      tr2.innerHTML = '<td>' + esc(a.ts && !isNaN(new Date(a.ts)) ? new Date(a.ts).toLocaleString('sv-SE', { hour12: false }) : String(a.ts ?? '')) + '</td><td>' +
-        (a.dir === 'out' ? '→ 命令' : '← 结果') + '</td><td>' + esc(a.tabId == null ? '系统' : a.tabId) +
-        '</td><td>' + esc(a.type || '') + (a.method ? ' / ' + esc(a.method) : '') +
+      tr2.innerHTML = '<td class="c-t">' + esc(a.ts && !isNaN(new Date(a.ts)) ? new Date(a.ts).toLocaleString('sv-SE', { hour12: false }) : String(a.ts ?? '')) + '</td><td class="c-d" title="' + (a.dir === 'out' ? '下发命令' : '返回结果') + '">' +
+        (a.dir === 'out' ? '→' : '←') + '</td><td class="c-b">' + esc(a.tabId == null ? '系统' : a.tabId) +
+        '</td><td class="c-m">' + esc(a.type || '') + (a.method ? ' / ' + esc(a.method) : '') +
         '</td><td class="muted">' + esc(a.ok === false ? ('失败: ' + (a.error || '')) : (a.params || a.result || '')) + '</td>'
       ab.appendChild(tr2)
     }
